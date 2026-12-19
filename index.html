@@ -37,8 +37,8 @@ h2{font-size:20px;margin:4px 0 10px;font-weight:800;display:flex;align-items:cen
 h2 .grow+button{font-size:14px}
 .hint{color:var(--mute);font-size:14px;margin:6px 0}
 nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:center}
-nav div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;max-width:640px}
-nav button{border:0;border-radius:0;min-height:58px;font-size:15px;background:none;border-top:4px solid transparent}
+nav div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;max-width:640px}
+nav button{border:0;border-radius:0;min-height:58px;font-size:14px;padding:0 4px;background:none;border-top:4px solid transparent}
 nav button[aria-selected=true]{border-top-color:var(--red)}
 nav b{display:inline-block;min-width:20px;padding:0 5px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;margin-left:4px}
 nav b:empty{display:none}
@@ -79,6 +79,12 @@ details.drop[open] summary::before{transform:rotate(90deg)}
 details.drop summary span{margin-left:auto;font-weight:400;font-size:13px;color:var(--mute)}
 details.drop .gps{margin:0 0 10px}details.drop table{margin-bottom:10px}
 @media (prefers-reduced-motion:reduce){details.drop summary::before{transition:none}}
+#map{height:calc(100vh - 300px);min-height:300px;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
+#map .hint{padding:12px}
+.leaflet-tooltip.call{background:var(--bg);color:var(--ink);border:1px solid var(--ink);font:700 12px/1.2 Archivo,system-ui,sans-serif;padding:2px 5px;box-shadow:none}
+.leaflet-tooltip.call::before{display:none}
+.leaflet-popup-content{font:14px/1.4 Archivo,system-ui,sans-serif;margin:10px 12px}
+.leaflet-popup-content button{min-height:36px;margin-top:6px;font-size:14px}
 #out{background:var(--card);border-radius:6px;padding:8px;min-height:60px;max-height:50vh;overflow:auto}
 pre{margin:0;font:12.5px/1.35 ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 /* log */
@@ -127,6 +133,18 @@ dialog::backdrop{background:#0008}
     <p class="hint" id="noNodes">No list yet. Connect, then tap Refresh.</p>
     <h2 style="margin-top:20px">GPS <span class="grow"></span><button id="bGps" class="sm">Refresh</button></h2>
     <dl class="gps" id="gps"><dt>Fix</dt><dd>not read yet</dd></dl>
+  </section>
+
+  <section id="t-map">
+    <div class="tools">
+      <button id="bFit" class="sm">Fit all</button>
+      <button id="bMe" class="sm">My phone</button>
+      <button id="bPos" class="sm">Ask pos</button>
+      <label class="ck"><input type="checkbox" id="autoPos"> Every 60 s</label>
+      <label class="ck"><input type="checkbox" id="trails" checked> Tracks</label>
+    </div>
+    <div id="map"><p class="hint" id="mapMsg">Loading the map…</p></div>
+    <p class="hint" id="mapHint">Pins come from position reports (<code>[POS]</code> lines and <code>pos</code>). Tap a pin to text that node. Map tiles need internet; © OpenStreetMap contributors.</p>
   </section>
 
   <section id="t-cmd">
@@ -181,6 +199,7 @@ dialog::backdrop{background:#0008}
 <nav><div role="tablist">
   <button role="tab" data-t="texts" aria-selected="true">Texts<b id="nNew"></b></button>
   <button role="tab" data-t="nodes" aria-selected="false">Nodes</button>
+  <button role="tab" data-t="map" aria-selected="false">Map</button>
   <button role="tab" data-t="cmd" aria-selected="false">Commands</button>
   <button role="tab" data-t="log" aria-selected="false">Log</button>
 </div></nav>
@@ -332,6 +351,8 @@ class DemoLink {
     this.emit = s => onData(enc.encode(s));
     this.emit('\r\nFH-TDMA LoRa node demo, net W6NET, W6MRR (ID 1). Type help.\r\n> ');
     this.timer = setInterval(() => this.async(['[KD2ABC] signal check from the ridge', '* KJ7XYZ joined as KJ7XYZ', '[KJ7XYZ] @W6MRR are you on frequency?'][Math.random() * 3 | 0]), 9000);
+    this.k = 0;   // KJ7XYZ drives north-east
+    this.ptimer = setInterval(() => { this.k++; this.async(`[POS KJ7XYZ] ${(37.1402 + this.k * 0.0012).toFixed(5)} ${(-122.0981 + this.k * 0.0016).toFixed(5)} alt 85 m, 48 km/h 045, climb +0.0 m/s`); }, 5000);
   }
   async(line) { this.emit('\r\x1b[K' + line + '\r\n' + (this.mode === 'text' ? 'text> ' : '> ')); }
   async write(bytes) {
@@ -346,6 +367,7 @@ class DemoLink {
         if (/^(exit|quit|\/exit|\/quit|\/q)$/i.test(l)) { this.mode = 'cmd'; out = 'Back to command mode.\r\n'; }
         else { out = `[me] ${l}\r\n`; const short = l.slice(0, 15) + (l.length >= 16 ? '...' : ''); setTimeout(() => this.async(l.startsWith('@') ? `[delivered to ${l.slice(1).split(' ')[0]}] "${short}"` : `[heard by 2: KD2ABC, KJ7XYZ] "${short}"`), 1500); }
       } else if (l === 'who') out = 'name      addr  slot  role      heard(s ago)  ID        distance\r\nW6MRR        1     1  manager              0  1A2B3C4D  (me)\r\nKD2ABC       2     2  deputy1              3  5E6F7A8B  1.2 km\r\nKJ7XYZ       3     3                        11  9C0D1E2F  \r\n';
+      else if (l === 'pos') out = 'Me (W6MRR): 37.12346 -122.12346 alt 41 m, 0 km/h 000, climb +0.0 m/s, 9 sats\r\nReports: every 120 s at most, sooner on 250 m / 150 m climb / 30 deg turn; 12 sent\r\ncall      addr  lat        lon         alt(m)  km/h  crs  climb   dist      brg  age(s)  rssi\r\nKD2ABC       2   37.13410  -122.13900     612     0  000   +0.0  1.8 km    310      42    -97\r\nKJ7XYZ       3   37.14020  -122.09810      85    48  045   +0.0  3.1 km    051       5   -104\r\n';
       else if (l === 'gps') out = 'GPS bytes rx: 52311  sentences ok: 803  checksum fail: 0\r\nUTC:  2026-12-11 01:02:03\r\nFix:  yes  lat 37.123456  lon -122.123456  alt 41.0 m\r\nSats: 9  HDOP: 0.9\r\nPPS:  412 pulses, last 220 ms ago\r\n';
       else if (l === 'text') { this.mode = 'text'; out = 'Text mode. Messages go to all nodes in net W6NET (max 200 chars).\r\nTo address one node, start with @ and its call sign, e.g. @W6MRR-2 hello\r\nEach text is acknowledged; you see who heard it. Type exit to leave.\r\n'; }
       else if (/^set monitor (on|off)$/.test(l)) out = `Texts addressed to other nodes (@CALL): ${l.endsWith('on') ? 'shown' : 'hidden'}\r\n`;
@@ -360,7 +382,7 @@ class DemoLink {
       this.emit(out + (this.mode === 'text' ? 'text> ' : '> '));
     }
   }
-  async close() { clearInterval(this.timer); clearInterval(this.sv); }
+  async close() { clearInterval(this.timer); clearInterval(this.sv); clearInterval(this.ptimer); }
 }
 
 /* ---------- state ---------- */
@@ -369,6 +391,7 @@ const dec = new TextDecoder();
 const logLines = [];           // {t, s, k}
 let capture = null;            // lines of the reply to the last command
 let whoRows = null, gpsRows = null;
+let posTable = false;
 let nodes = [], myCall = '', monitor = null, test = null, bleOn = null, unread = 0;
 const msgs = [];
 // Drive survey (`survey on`): its CSV rows, kept apart from the log so they are never trimmed.
@@ -436,6 +459,20 @@ function parse(l) {
     if (m) { gpsRows.push([m[1], m[2]]); if (m[1] === 'PPS') { drawGps(gpsRows); gpsRows = null; } }
     else if (/^\s+No data from GPS/.test(l)) gpsRows.push(['Note', l.trim()]);
   }
+  // positions: [POS CALL] lines, $POS csv lines, the pos table, and gps / pos for this node
+  if ((m = l.match(/^\[POS (\S+)\] (-?\d+\.\d+) (-?\d+\.\d+) alt (-?\d+) m( \(fixed\))?, (\d+) km\/h (\d+), climb ([+-]?\d+\.\d) m\/s/)))
+    addPos(m[1], +m[2], +m[3], { alt: +m[4], kmh: +m[6], crs: +m[7], climb: +m[8], fixed: !!m[5] });
+  else if ((m = l.match(/^\$POS,([^,]+),\d+,\d+,(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),([\d.]+),([\d.]+),(-?[\d.]+)/)))
+    addPos(m[1], +m[2], +m[3], { alt: +m[4], kmh: +m[5], crs: +m[6], climb: +m[7] });
+  else if ((m = l.match(/^Me \((\S+)\): (-?\d+\.\d+) (-?\d+\.\d+) alt (-?\d+) m, (\d+) km\/h (\d+)/)))
+    addPos(m[1], +m[2], +m[3], { alt: +m[4], kmh: +m[5], crs: +m[6], mine: true, fixed: /fixed position/.test(l) });
+  else if (/^call\s+addr\s+lat\s+lon/.test(l)) posTable = true;
+  else if (posTable) {
+    m = l.match(/^(\S{1,11})\s+\d+\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+([+-]?\d+\.\d)\s+.*?\s(\d+)\s+(-?\d+)$/);
+    if (m) addPos(m[1], +m[2], +m[3], { alt: +m[4], kmh: +m[5], crs: +m[6], climb: +m[7], age: +m[8] });
+    else posTable = false;
+  }
+  if ((m = l.match(/^Fix:\s+yes\s+lat (-?[\d.]+)\s+lon (-?[\d.]+)\s+alt (-?[\d.]+) m/)) && myCall) addPos(myCall, +m[1], +m[2], { alt: +m[3], mine: true });
   // drive survey CSV
   if (/^uptime_s,/.test(l)) { if (l !== surv.header) { surv.header = l; surv.rows = []; } surv.on = true; drawModes(); return; }
   if (surv.header && /^\d+,/.test(l)) { surv.rows.push(l); drawModes(); return; }
@@ -675,11 +712,110 @@ $('wake').onchange = async e => {
 };
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && $('wake').checked) try { lock = await navigator.wakeLock.request('screen'); } catch (e) {} });
 
+/* ---------- map (Leaflet + OpenStreetMap, loaded the first time the tab opens) ---------- */
+const posns = {};               // call -> {lat, lon, alt, kmh, crs, climb, t, mine, fixed, track: [[lat, lon], ...]}
+let map = null, mapLoading = null, phone = null, phoneMk = null, phoneAcc = null, fitted = false;
+const marks = {};
+function addPos(call, lat, lon, o) {
+  if (!isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return;
+  const t = o.age != null ? Date.now() - o.age * 1000 : Date.now();
+  let p = posns[call];
+  if (!p) p = posns[call] = { track: [] };
+  if (o.age != null && p.t && p.t > t) return;   // the pos table repeats an older report
+  const last = p.track[p.track.length - 1];
+  if (!last || dist(last[0], last[1], lat, lon) > 10) { p.track.push([lat, lon]); if (p.track.length > 300) p.track.shift(); }
+  Object.assign(p, o, { lat, lon, t, mine: o.mine || p.mine || call === myCall });
+  delete p.age;
+  drawMap();
+}
+function dist(a1, o1, a2, o2) {
+  const r = Math.PI / 180, x = (o2 - o1) * r * Math.cos((a1 + a2) / 2 * r), y = (a2 - a1) * r;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+const fmtD = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10000 ? 2 : 1)} km`;
+const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${(s / 3600).toFixed(1)} h ago`; };
+function loadMap() {
+  if (map || mapLoading) return mapLoading;
+  const css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+  document.head.appendChild(css);
+  mapLoading = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    sc.onload = res; sc.onerror = () => rej(new Error('no internet for the map'));
+    document.head.appendChild(sc);
+  }).then(() => {
+    $('mapMsg').remove();
+    map = L.map('map', { zoomControl: true }).setView([37.5, -122], 9);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+    map.on('popupopen', e => { const b = e.popup.getElement().querySelector('[data-text]'); if (b) b.onclick = () => textTo(b.dataset.text); });
+    drawMap();
+  }).catch(e => { $('mapMsg').textContent = 'The map could not load (' + e.message + '). Positions still show in the log.'; mapLoading = null; });
+  return mapLoading;
+}
+function popupHtml(call, p) {
+  const bits = [`<b>${esc(call)}</b>${p.mine ? ' (this node)' : ''}${p.fixed ? ' · fixed' : ''}`,
+    `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`,
+    [p.alt != null ? `alt ${Math.round(p.alt)} m` : '', p.kmh ? `${Math.round(p.kmh)} km/h ${String(Math.round(p.crs)).padStart(3, '0')}°` : '', p.climb ? `climb ${p.climb > 0 ? '+' : ''}${p.climb} m/s` : ''].filter(Boolean).join(', '),
+    `heard ${ago(p.t)}` + (phone ? `, ${fmtD(dist(phone.lat, phone.lon, p.lat, p.lon))} from the phone` : '')];
+  return bits.filter(Boolean).join('<br>') + (p.mine ? '' : `<br><button data-text="${esc(call)}">Text ${esc(call)}</button>`);
+}
+function drawMap() {
+  if (!map) return;
+  const ink = getComputedStyle(document.body).color;
+  for (const [call, p] of Object.entries(posns)) {
+    const stale = Date.now() - p.t > 10 * 60000;
+    const col = p.mine ? '#e4002b' : stale ? '#8a8a8a' : ink;
+    let mk = marks[call];
+    if (!mk) {
+      mk = marks[call] = { pin: L.circleMarker([p.lat, p.lon], { radius: 8, weight: 3, fillOpacity: .9 }).addTo(map), line: L.polyline([], { weight: 2, opacity: .6 }).addTo(map) };
+      mk.pin.bindTooltip(call, { permanent: true, direction: 'right', offset: [8, 0], className: 'call' });
+      mk.pin.bindPopup('');
+    }
+    mk.pin.setLatLng([p.lat, p.lon]).setStyle({ color: '#fff', fillColor: col });
+    mk.pin.setPopupContent(popupHtml(call, p));
+    mk.line.setLatLngs($('trails').checked ? p.track : []).setStyle({ color: col });
+  }
+  if (!fitted && Object.keys(posns).length) { fitted = true; fitAll(); }
+}
+function fitAll() {
+  if (!map) return;
+  const pts = Object.values(posns).map(p => [p.lat, p.lon]);
+  if (phone) pts.push([phone.lat, phone.lon]);
+  if (pts.length === 1) map.setView(pts[0], 14);
+  else if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
+}
+function textTo(call) { $('to').value = call; $('to').onchange(); tab('texts'); $('txt').focus(); }
+$('bFit').onclick = fitAll;
+$('trails').onchange = drawMap;
+$('bPos').onclick = () => cmd('pos');
+let posTimer = null;
+$('autoPos').onchange = e => { clearInterval(posTimer); if (e.target.checked) posTimer = setInterval(() => { if (link && mode === 'cmd') cmd('pos', false); }, 60000); };
+let watchId = null;
+$('bMe').onclick = () => {
+  if (!navigator.geolocation) return showErr('This browser gives no location.');
+  if (watchId != null) { if (phone && map) map.setView([phone.lat, phone.lon], Math.max(map.getZoom(), 14)); return; }
+  watchId = navigator.geolocation.watchPosition(g => {
+    const first = !phone;
+    phone = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy };
+    if (!map) return;
+    if (!phoneMk) {
+      phoneAcc = L.circle([phone.lat, phone.lon], { radius: phone.acc, color: '#1a73e8', weight: 1, fillOpacity: .12 }).addTo(map);
+      phoneMk = L.circleMarker([phone.lat, phone.lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(map).bindTooltip('phone', { direction: 'right', offset: [8, 0], className: 'call' });
+    }
+    phoneMk.setLatLng([phone.lat, phone.lon]); phoneAcc.setLatLng([phone.lat, phone.lon]).setRadius(phone.acc);
+    if (first) map.setView([phone.lat, phone.lon], Math.max(map.getZoom(), 14));
+    drawMap();
+  }, e => { showErr(esc('No phone location: ' + e.message + '. Allow location for this page in Chrome.')); watchId = null; }, { enableHighAccuracy: true, maximumAge: 10000 });
+  $('bMe').classList.add('act');
+};
+
 function tab(t) {
   document.querySelectorAll('nav [data-t]').forEach(b => b.setAttribute('aria-selected', b.dataset.t === t));
   document.querySelectorAll('main section').forEach(s => s.classList.toggle('cur', s.id === 't-' + t));
   if (t === 'texts') { unread = 0; $('nNew').textContent = ''; window.scrollTo(0, document.body.scrollHeight); }
   if (t === 'log') follow();
+  if (t === 'map') loadMap()?.then(() => { map.invalidateSize(); if (link && mode === 'cmd' && !Object.keys(posns).length) cmd('pos', false); });
 }
 document.querySelectorAll('nav [data-t]').forEach(b => b.onclick = () => tab(b.dataset.t));
 
