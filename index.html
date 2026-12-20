@@ -338,7 +338,8 @@ class BleLink {
   }
   // One GATT write at a time; a long line goes as a long write (the node takes up to 512 bytes).
   write(bytes) {
-    const run = async () => { for (let i = 0; i < bytes.length; i += 128) await this.rx.writeValueWithResponse(bytes.slice(i, i + 128)); };
+    const w = c => this.rx.writeValueWithResponse ? this.rx.writeValueWithResponse(c) : this.rx.writeValue(c);   // older Web Bluetooth (Bluefy) has only writeValue
+    const run = async () => { for (let i = 0; i < bytes.length; i += 128) await w(bytes.slice(i, i + 128)); };
     return (this.chain = this.chain.then(run, run));
   }
   async close() { this.alive = false; try { this.dev.gatt.disconnect(); } catch (e) {} }
@@ -608,6 +609,8 @@ function count() { $('cnt').textContent = `${$('txt').value.length + ($('to').va
 
 /* ---------- connect ---------- */
 const isAndroid = /Android/i.test(navigator.userAgent);
+const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IOS_HINT = 'On iPhone, Safari and Chrome have no Bluetooth for web pages: open this page in the free Bluefy browser (App Store), then Connect > Bluetooth. No pairing in iOS Settings.';
 async function connect(kind) {
   showErr('');
   try {
@@ -646,7 +649,7 @@ $('bConn').onclick = async () => {
   if (!isAndroid) opts.reverse();
   if (navigator.bluetooth) opts.push(['Bluetooth', 'ble']);
   opts.push(['Demo node (no board)', 'demo']);
-  const i = await ask(opts.length > 1 ? 'Connect how?' : 'This browser has no USB or Bluetooth access here. Try the demo?', [...opts.map(o => o[0]), 'Cancel'], 0);
+  const i = await ask(opts.length > 1 ? 'Connect how?' : isIOS ? IOS_HINT + ' Try the demo meanwhile?' : 'This browser has no USB or Bluetooth access here. Try the demo?', [...opts.map(o => o[0]), 'Cancel'], 0);
   if (i < opts.length) connect(opts[i][1]);
 };
 
@@ -820,7 +823,8 @@ function tab(t) {
 document.querySelectorAll('nav [data-t]').forEach(b => b.onclick = () => tab(b.dataset.t));
 
 if (navigator.usb) navigator.usb.addEventListener('disconnect', e => { if (link && link.dev === e.device) { link.alive = false; link = null; setMode('?'); addLog('page: USB unplugged', 'e'); } });
-if (!navigator.usb && !navigator.serial && !navigator.bluetooth) showErr(window.isSecureContext ? 'This browser has no USB or Bluetooth access. Use Chrome on Android, or Chrome or Edge on a PC. Demo node still works.' : 'USB and Bluetooth need a secure (https) page. Demo node still works.');
+if (!navigator.usb && !navigator.serial && !navigator.bluetooth && isIOS) showErr(esc(IOS_HINT));
+else if (!navigator.usb && !navigator.serial && !navigator.bluetooth) showErr(window.isSecureContext ? 'This browser has no USB or Bluetooth access. Use Chrome on Android, or Chrome or Edge on a PC. Demo node still works.' : 'USB and Bluetooth need a secure (https) page. Demo node still works.');
 setMode('?');
 drawModes();
 }
