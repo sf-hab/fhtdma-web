@@ -26,7 +26,7 @@ The source of truth is `web/phone.html` in the firmware repository; this copy is
 
 | Browser | USB cable | Bluetooth |
 |---|---|---|
-| Chrome on Android | Yes (OTG cable) | Yes |
+| Chrome on Android | Yes (OTG adapter only on micro-USB phones) | Yes |
 | Chrome or Edge on a PC | Yes | Yes |
 | iPhone and iPad | No | Yes, in the Bluefy browser |
 | Firefox, Safari | No | No |
